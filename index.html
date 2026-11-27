@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>课程广场 · 课程介绍与选择共创平台</title>
+<meta name="description" content="由同学共建的课程信息共创平台：真实匿名评价、多维评分、AI 总结与选课咨询。">
+<link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<!-- 顶栏：由 js/ui.js 统一渲染，两个页面共享 -->
+<div id="siteHeader"></div>
+
+<!-- 页面主体：由 js/home.js 渲染 -->
+<main id="app"></main>
+
+<!-- 页脚：由 js/ui.js 统一渲染 -->
+<div id="siteFooter"></div>
+
+<!-- 弹窗与提示 -->
+<div id="modalMask" class="mask hidden" onclick="closeModal(event)">
+  <div class="modal" id="modalBox"></div>
+</div>
+<div id="toast" class="toast hidden"></div>
+
+<!-- 脚本按依赖顺序加载：配置 → 数据 → API → AI → UI → 页面 -->
+<script src="js/config.js"></script>
+<script src="js/data.js"></script>
+<script src="js/api.js"></script>
+<script src="js/ai.js"></script>
+<script src="js/ui.js"></script>
+<script src="js/home.js"></script>
+</body>
+</html>
