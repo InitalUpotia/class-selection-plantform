@@ -1,10 +1,10 @@
 @echo off
 chcp 65001 >nul
-title 课程 Demo 启动器 - v0.4
+title 课程 Demo 启动器 - v0.5.1 SQL 后端
 cd /d "%~dp0"
 
 echo ============================
-echo    课程 Demo v0.4 一键启动
+echo   课程 Demo v0.5.1 · SQL 后端
 echo ============================
 echo.
 
@@ -12,21 +12,32 @@ set PORT=8010
 
 netstat -ano | findstr ":%PORT%" | findstr "LISTENING" >nul
 if %errorlevel% equ 0 (
-    echo 检测到 %PORT% 端口已有服务器，直接打开页面。
+    echo 检测到 %PORT% 端口已有服务，直接打开页面。
 ) else (
-    echo [1/2] 启动本地网页服务器...
-    where py >nul 2>nul
-    if errorlevel 1 (
-        start "CourseDemoWebServer" cmd /c "python -m http.server %PORT%"
+    echo [1/3] 检查 Python 虚拟环境...
+    if not exist "server\.venv\Scripts\python.exe" (
+        echo 首次运行：创建虚拟环境并安装依赖（需要联网，约 1-3 分钟）...
+        where py >nul 2>nul
+        if errorlevel 1 (
+            python -m venv server\.venv
+        ) else (
+            py -m venv server\.venv
+        )
+        server\.venv\Scripts\python.exe -m pip install -r server\requirements.txt
     ) else (
-        start "CourseDemoWebServer" cmd /c "py -m http.server %PORT%"
+        echo 虚拟环境已存在。
     )
-    timeout /t 2 /nobreak >nul
+
+    echo [2/3] 启动 FastAPI 后端...
+    start "CourseDemoServer" /D "%~dp0server" cmd /k ".venv\Scripts\python.exe -m uvicorn app.main:app --host 127.0.0.1 --port %PORT%"
+    timeout /t 3 /nobreak >nul
 )
 
-echo [2/2] 打开浏览器...
+echo [3/3] 打开浏览器...
 start http://localhost:%PORT%/index.html
 
 echo.
 echo 启动完成！可以关闭本窗口。
+echo API 文档：http://localhost:%PORT%/docs
+echo 管理员演示账号：admin / 123456
 timeout /t 3 >nul

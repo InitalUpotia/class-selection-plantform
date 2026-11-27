@@ -25,13 +25,7 @@ function saveLLM(){
 }
 const llmReady = () => !!(LLM.key && LLM.base && LLM.model);
 
-/* 兼容不支持 AbortSignal.timeout 的浏览器 */
-function withTimeout(ms){
-  if (typeof AbortSignal !== 'undefined' && AbortSignal.timeout) return AbortSignal.timeout(ms);
-  const ctrl = new AbortController();
-  setTimeout(() => ctrl.abort(), ms);
-  return ctrl.signal;
-}
+/* withTimeout() 在 js/http.js 中定义，api.js 直接复用 */
 
 /**
  * 调用大模型（OpenAI 兼容接口）

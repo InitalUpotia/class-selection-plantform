@@ -1,13 +1,12 @@
 /* =====================================================================
  * pages.js —— 子页面（一个文件承载三种视图，通过 URL 参数路由）
  *
- *   pages.html?course=c1     课程详情
+ *   pages.html?course=4      课程详情
  *   pages.html?view=chat      AI 选课咨询
  *   pages.html?view=admin     人工审核台
  *   pages.html?view=chat&q=…  AI 咨询并预填问题
  *
- * 页面之间是真实跳转；聊天记录、审核状态、AI 缓存都存在 localStorage，
- * 所以来回切页不会丢数据。
+ * 页面之间是真实跳转；业务数据来自 SQL 后端，聊天记录/AI 缓存存在 localStorage。
  * ===================================================================== */
 
 const PAGE_PARAMS = new URLSearchParams(location.search);
@@ -20,7 +19,8 @@ const PAGE_Q = PAGE_PARAMS.get('q') || '';
  * ===================================================================== */
 
 function initDetail(cid){
-  const c = S.courses.find(x => x.id === cid);
+  const rawId = String(cid);
+  const c = S.courses.find(x => String(x.id) === rawId);
   document.title = (c ? c.name : '课程详情') + ' · 课程共创平台';
 
   if(!c || c.status !== 'approved'){
@@ -51,13 +51,22 @@ function renderDetail(c){
   const kwChips = sum.keywords.map(([w,p]) =>
     `<span class="chip ${p>0?'green':(p<0?'red':'gray')}">${esc(w)}</span>`).join('');
 
-  const reviewsHtml = rs.length ? rs.map(r => `
-    <div class="review-item">
-      <div class="who"><div class="avatar">${esc(r.anonId.slice(0,1))}</div>${esc(r.anonId)} · ${fmtDate(r.time)}</div>
-      <div class="dims">${DIMS.map(([k,label]) => `<span>${label} <b>${r.dims[k]}</b></span>`).join('')}</div>
+  const reviewCard = (r, isReply = false) => {
+    const replies = isReply ? [] : repliesFor(r.id);
+    const avatarText = r.anonId.startsWith('指南整理') ? '📄' : r.anonId.slice(0, 1);
+    return `<div class="${isReply ? 'review-reply' : 'review-item'}">
+      <div class="who"><div class="avatar">${esc(avatarText)}</div>${esc(r.anonId)} · ${fmtDate(r.time)}${isReply ? ' · 回复' : ''}</div>
+      ${!isReply && r.dims ? `<div class="dims">${DIMS.map(([k,label]) => `<span>${label} <b>${r.dims[k]}</b></span>`).join('')}</div>` : ''}
       <p>${esc(r.text)}</p>
-      <div>${(r.tags||[]).map(t=>`<span class="chip gray">${esc(t)}</span>`).join('')}</div>
-    </div>`).join('')
+      ${!isReply ? `<div class="review-actions">
+        <div>${(r.tags||[]).map(t=>`<span class="chip gray">${esc(t)}</span>`).join('')}</div>
+        <button class="btn ghost small" onclick="openReplyForm('${r.id}')">↩ 回复</button>
+      </div>` : ''}
+      ${replies.length ? `<div class="review-replies">${replies.map(x => reviewCard(x, true)).join('')}</div>` : ''}
+    </div>`;
+  };
+
+  const reviewsHtml = rs.length ? rs.map(r => reviewCard(r)).join('')
     : `<div class="empty">还没有通过审核的评价，点上方「写评价」贡献第一条吧</div>`;
 
   return `
@@ -91,7 +100,7 @@ function renderDetail(c){
       </div>
 
       <div class="card" style="margin-top:16px">
-        <h2>同学评价（${rs.length}）</h2>${reviewsHtml}
+        <h2>课程评价（${rs.length}）</h2>${reviewsHtml}
       </div>
     </div>
 
@@ -120,6 +129,40 @@ function renderDetail(c){
       </div>
     </div>
   </div>`;
+}
+
+/* ---------- 回复评价 ---------- */
+function openReplyForm(reviewId){
+  const parent = S.reviews.find(r => String(r.id) === String(reviewId));
+  if(!parent) return;
+
+  openModal(`
+    <h2>回复 ${esc(parent.anonId)} 的评价</h2>
+    <p class="muted">回复将以${S.user.username ? '账号昵称' : '匿名身份'} <b>${esc(S.user.anonId)}</b> 提交，审核通过后展示。</p>
+    <div class="form-row"><label>回复内容（至少 2 字）</label>
+      <textarea id="replyText" placeholder="补充信息、提问或感谢…"></textarea></div>
+    <div class="row" style="justify-content:flex-end">
+      <button class="btn ghost" onclick="closeModal()">取消</button>
+      <button class="btn" onclick="submitReply('${reviewId}', this)">提交回复</button>
+    </div>
+  `);
+}
+
+async function submitReply(reviewId, btn){
+  const text = $('#replyText').value.trim();
+  if(text.length < 2){ toast('回复至少 2 个字'); return; }
+
+  if(btn){ btn.disabled = true; btn.textContent = '提交中…'; }
+  try{
+    await createReply(reviewId, text);
+    closeModal();
+    updateHeaderState();
+    toast('回复已提交，等待人工审核');
+  }catch(e){
+    toast('回复失败：' + e.message);
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = '提交回复'; }
+  }
 }
 
 /* AI 总结：优先云端；未配置/失败时保留离线规则结果并如实提示 */
@@ -203,15 +246,12 @@ function setupSummary(c){
 
 /* ---------- 写评价 ---------- */
 function openReviewForm(cid){
-  const c = S.courses.find(x => x.id === cid);
+  const c = S.courses.find(x => String(x.id) === String(cid));
   if(!c) return;
-
-const user = getCurrentUser();
-  const displayName = user ? user.nickname : S.user.anonId; // 判断用昵称还是匿名
 
   openModal(`
     <h2>为《${esc(c.name)}》写评价</h2>
-    <p class="muted">将以匿名身份 <b>${esc(S.user.anonId)}</b> 提交，审核通过后展示。</p>
+    <p class="muted">将以${S.user.username ? '账号昵称' : '匿名身份'} <b>${esc(S.user.anonId)}</b> 提交，审核通过后展示。</p>
     ${DIMS.map(([k,label])=>`
       <div class="slider-row">
         <div class="lab"><span>${label}</span><b id="v-${k}">3</b></div>
@@ -224,12 +264,12 @@ const user = getCurrentUser();
       <textarea id="rvText" placeholder="例如：结课要做什么、给分情况、每周投入多少时间、适合什么样的人…"></textarea></div>
     <div class="row" style="justify-content:flex-end">
       <button class="btn ghost" onclick="closeModal()">取消</button>
-      <button class="btn" onclick="submitReview('${cid}')">提交（进入人工审核）</button>
+      <button class="btn" onclick="submitReview('${cid}', this)">提交（进入人工审核）</button>
     </div>
   `);
 }
 
-function submitReview(cid){
+async function submitReview(cid, btn){
   const text = $('#rvText').value.trim();
   if(text.length < 10){ toast('评价至少写 10 个字哦'); return; }
 
@@ -237,20 +277,17 @@ function submitReview(cid){
   DIMS.forEach(([k]) => dims[k] = +$('#r-'+k).value);
   const tags = [...$('#rvTags').querySelectorAll('button.on')].map(b=>b.textContent);
 
-    const user = getCurrentUser();
-  const displayName = user ? user.nickname : S.user.anonId; // 使用登录名或匿名
-
-  S.reviews.push({
-    id:uid(), 
-    courseId:cid, 
-    anonId: displayName, // 存入展示名
-    dims, text, tags, time:Date.now(), status:'pending'
-  });
-
-  save();
-  closeModal();
-  updateHeaderState();
-  toast('评价已提交，等待人工审核');
+  if(btn){ btn.disabled = true; btn.textContent = '提交中…'; }
+  try{
+    await createReview(cid, { text, dims, tags });
+    closeModal();
+    updateHeaderState();
+    toast('评价已提交，等待人工审核');
+  }catch(e){
+    toast('评价提交失败：' + e.message);
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = '提交（进入人工审核）'; }
+  }
 }
 
 /* =====================================================================
@@ -289,14 +326,14 @@ function renderChatLog(){
     if(m.role === 'user') return `<div class="bubble user">${esc(m.text)}</div>`;
 
     const cards = (m.courseIds||[]).map(id=>{
-      const c = S.courses.find(x => x.id === id);
+      const c = S.courses.find(x => String(x.id) === String(id));
       if(!c || c.status !== 'approved') return '';
       const det = (m.detail||[]).find(x => x.id === id);
       const rs = approvedReviews(id);
       return `<a class="chat-course" href="pages.html?course=${encodeURIComponent(id)}">
         <div class="left">
           <b>${esc(c.name)}</b> · ${esc(c.teacher)}
-          <div class="why">${det ? esc(det.why.join(' / ')) : `${rs.length} 条真实评价`}</div>
+          <div class="why">${det ? esc(det.why.join(' / ')) : `${rs.length} 条评价`}</div>
         </div>
         ${det ? `<span class="pct">${det.pct}%</span>` : `<span class="sub">查看 →</span>`}
       </a>`;
@@ -363,7 +400,7 @@ async function pushChat(q){
   }
 
   chatPending = false;
-  save();
+  saveChats();
   renderChatLog();
 }
 
@@ -373,6 +410,20 @@ async function pushChat(q){
 
 function initAdmin(){
   document.title = '审核台 · 课程共创平台';
+  if(!S.isAdmin){
+    const loggedIn = !!S.user.username;
+    $('#app').innerHTML = `
+      <div class="empty" style="padding:70px 20px">
+        <h2 style="font-size:24px;margin-bottom:12px">🔒 仅管理员可访问</h2>
+        <p class="muted" style="margin-bottom:8px">审核台需要管理员账号。普通账号与匿名用户只能提交待审核内容，不能直接通过或驳回。</p>
+        <p class="sub" style="margin-bottom:20px">${loggedIn ? '当前登录账号没有管理员权限。' : '演示管理员账号：admin / 123456'}</p>
+        <div class="row" style="justify-content:center">
+          <button class="btn" onclick="openAuthModal('login')">登录管理员账号</button>
+          <a class="btn ghost" href="index.html">返回首页</a>
+        </div>
+      </div>`;
+    return;
+  }
   $('#app').innerHTML = renderAdmin();
 }
 
@@ -390,8 +441,13 @@ function renderAdmin(){
 
   return `
   <div class="card">
-    <h1>人工审核台 <span class="muted" style="font-weight:400">（单机 Demo 中即“管理员视图”，正式版为独立后台）</span></h1>
-    <p class="muted">所有新建课程与上传评价须先经人工审核，通过后才会在课程广场与 AI 总结中出现——这是内容可信与合规的第一道关。</p>
+    <div class="row" style="justify-content:space-between;align-items:flex-start">
+      <div>
+        <h1>人工审核台 <span class="muted" style="font-weight:400">（单机 Demo 中即“管理员视图”，正式版为独立后台）</span></h1>
+        <p class="muted">所有新建课程与上传评价须先经人工审核，通过后才会在课程广场与 AI 总结中出现——这是内容可信与合规的第一道关。</p>
+      </div>
+      <button class="btn ghost small" onclick="handleLogout()">退出登录</button>
+    </div>
     <div class="admin-stats">
       <div class="admin-stat"><b>${doneC}</b><span>已通过课程</span></div>
       <div class="admin-stat"><b>${pc.length + pr.length}</b><span>待处理</span></div>
@@ -412,8 +468,8 @@ function renderAdmin(){
           <span class="status-tag pending">待审核</span>
         </div>
         <div class="ops">
-          <button class="btn small ok" onclick="moderate('course','${c.id}',true)">✓ 通过</button>
-          <button class="btn small bad" onclick="moderate('course','${c.id}',false)">✗ 驳回</button>
+          <button class="btn small ok" onclick="moderate('course','${c.id}',true,this)">✓ 通过</button>
+          <button class="btn small bad" onclick="moderate('course','${c.id}',false,this)">✗ 驳回</button>
         </div>
       </div>`).join('') : '<div class="empty">暂无待审核课程</div>'}
   </div>
@@ -425,30 +481,40 @@ function renderAdmin(){
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap">
           <div>
             <b>${esc(courseName(r.courseId))}</b> <span class="sub">${esc(r.anonId)} · ${fmtDate(r.time)}</span>
-            <div class="dims" style="margin:8px 0">${DIMS.map(([k,label])=>`<span>${label} <b>${r.dims[k]}</b></span>`).join(' · ')}</div>
+            ${r.parentId ? '<span class="chip teal">回复</span>' : ''}
+            ${r.dims ? `<div class="dims" style="margin:8px 0">${DIMS.map(([k,label])=>`<span>${label} <b>${r.dims[k]}</b></span>`).join(' · ')}</div>` : '<div class="sub" style="margin:8px 0">（这是一条回复，无维度评分）</div>'}
             <p>${esc(r.text)}</p>
             <div>标签：${(r.tags||[]).map(t=>`<span class="chip gray">${esc(t)}</span>`).join('')}</div>
           </div>
           <span class="status-tag pending">待审核</span>
         </div>
         <div class="ops">
-          <button class="btn small ok" onclick="moderate('review','${r.id}',true)">✓ 通过</button>
-          <button class="btn small bad" onclick="moderate('review','${r.id}',false)">✗ 驳回</button>
+          <button class="btn small ok" onclick="moderate('review','${r.id}',true,this)">✓ 通过</button>
+          <button class="btn small bad" onclick="moderate('review','${r.id}',false,this)">✗ 驳回</button>
         </div>
       </div>`).join('') : '<div class="empty">暂无待审核评价</div>'}
   </div>`;
 }
 
-function moderate(kind, id, pass){
-  const arr = kind === 'course' ? S.courses : S.reviews;
-  const item = arr.find(x => x.id === id);
-  if(!item) return;
+async function moderate(kind, id, pass, btn){
+  if(S.offline){ toast('离线演示模式无法审核'); return; }
+  if(!S.isAdmin){ openAuthModal('login'); return; }
 
-  item.status = pass ? 'approved' : 'rejected';
-  save();
-  $('#app').innerHTML = renderAdmin();
-  updateHeaderState();
-  toast(pass ? '已通过，内容现已公开' : '已驳回（不会公开展示）');
+  const numericId = Number(id);
+  if(btn){ btn.disabled = true; btn.textContent = '处理中…'; }
+  try{
+    await moderateItem(kind, numericId, pass ? 'approved' : 'rejected');
+    $('#app').innerHTML = renderAdmin();
+    updateHeaderState();
+    toast(pass ? '已通过，内容现已公开' : '已驳回（不会公开展示）');
+  }catch(e){
+    toast('审核失败：' + e.message);
+  }finally{
+    if(btn){
+      btn.disabled = false;
+      btn.textContent = pass ? '✓ 通过' : '✗ 驳回';
+    }
+  }
 }
 
 /* =====================================================================
@@ -463,21 +529,6 @@ function initPages(){
   }
 
   if(PAGE_VIEW === 'admin'){
-    const user = getCurrentUser();
-    // 【新增】权限拦截
-    if (!user || user.role !== 'admin') {
-      renderHeader('admin');
-      renderFooter();
-      $('#app').innerHTML = `
-        <div class="empty" style="padding: 80px 20px; text-align: center;">
-          <h2 style="font-size:24px; margin-bottom:12px">🔒 仅管理员可访问</h2>
-          <p class="muted" style="margin-bottom:20px">审核台需要管理员权限。请点击右上角登录，使用默认管理员账号体验。</p>
-          <button class="btn" onclick="openAuthModal('login')">去登录</button>
-        </div>
-      `;
-      return;
-    }
-    
     renderHeader('admin');
     renderFooter();
     initAdmin();
@@ -495,4 +546,5 @@ function initPages(){
   location.replace('index.html');
 }
 
-initPages();
+$('#app').innerHTML = '<div class="boot-loading">正在连接数据库…</div>';
+dataReady.then(initPages).catch(showBootError);

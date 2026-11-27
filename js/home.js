@@ -11,11 +11,11 @@ let homeSearchTimer;
 function homeShell(){
   return `
   <div class="hero">
-    <h1>选课不踩坑，先看真实评价</h1>
+    <h1>选课不踩坑，先看课程评价</h1>
     <p>一个由同学共建的课程信息共创平台：搜索课程、查看多维评分、阅读匿名评价，还能让 AI 根据真实数据帮你做选课决策。</p>
     <div class="hero-stats">
       <div class="hero-stat"><b>${approvedCourses().length}</b><span>门已审核课程</span></div>
-      <div class="hero-stat"><b>${approvedReviews().length}</b><span>条真实评价</span></div>
+      <div class="hero-stat"><b>${approvedReviews().length}</b><span>条公开评价</span></div>
       <div class="hero-stat"><b>AI</b><span>总结与选课咨询</span></div>
     </div>
   </div>
@@ -133,12 +133,12 @@ function openNewCourse(){
     <div class="form-row"><label>课程简介（几十字即可）</label><textarea id="ncIntro" placeholder="这门课讲什么、怎么考核、适合谁…"></textarea></div>
     <div class="row" style="justify-content:flex-end">
       <button class="btn ghost" onclick="closeModal()">取消</button>
-      <button class="btn" onclick="submitNewCourse()">提交审核</button>
+      <button class="btn" onclick="submitNewCourse(this)">提交审核</button>
     </div>
   `);
 }
 
-function submitNewCourse(){
+async function submitNewCourse(btn){
   const name = $('#ncName').value.trim();
   const teacher = $('#ncTeacher').value.trim();
   const intro = $('#ncIntro').value.trim();
@@ -146,23 +146,32 @@ function submitNewCourse(){
   const credit = parseFloat($('#ncCredit').value) || 2;
 
   if(!name || !teacher){ toast('请填写课程名称和授课教师'); return; }
-  if(S.courses.some(c => c.status!=='rejected' && c.name===name)){
+  if(S.courses.some(c => c.status!=='rejected' && c.name===name && c.teacher===teacher)){
     toast('课程库中已有同名课程');
     return;
   }
 
-  S.courses.push({
-    id:uid(), name, teacher, category:cat, credit, intro,
-    tags:[], status:'pending', createdAt:Date.now()
-  });
-  save();
-  closeModal();
-  updateHeaderState();
-  toast('已提交，等待人工审核（可在“审核台”体验该流程）');
+  if(btn){ btn.disabled = true; btn.textContent = '提交中…'; }
+  try{
+    await createCourse({
+      name, teacher, category:cat, credit, intro, tags:[]
+    });
+    closeModal();
+    updateHeaderState();
+    toast('已提交，等待人工审核（可在“审核台”体验该流程）');
+  }catch(e){
+    toast('提交失败：' + e.message);
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = '提交审核'; }
+  }
 }
 
 /* ---------- 启动 ---------- */
-renderHeader('home');
-renderFooter();
-$('#app').innerHTML = homeShell();
-renderHomeResults(homeQ);
+$('#app').innerHTML = '<div class="boot-loading">正在连接数据库…</div>';
+
+dataReady.then(() => {
+  renderHeader('home');
+  renderFooter();
+  $('#app').innerHTML = homeShell();
+  renderHomeResults(homeQ);
+}).catch(showBootError);

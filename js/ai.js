@@ -48,7 +48,7 @@ function localGenerateAISummary(course, reviews){
   const posi = counts.filter(c=>c[1]>0).length;
   const nega = counts.filter(c=>c[1]<0).length;
   const mood = posi>nega?'口碑偏好':(nega>posi?'吐槽较多':'褒贬不一');
-  const overview = `基于 ${reviews.length} 条同学评价：这是一门${diffWord}、${loadWord}的课程，整体${mood}。`;
+  const overview = `基于 ${reviews.length} 条评价：这是一门${diffWord}、${loadWord}的课程，整体${mood}。`;
 
   const pros = [], cons = [];
   if(d.exam<=2) pros.push('给分相对友好（考核严格度 ' + f1(d.exam) + '/5）');
@@ -132,7 +132,7 @@ keywords 每项是 [词, 极性(1/-1), 出现次数]。
 
     S.aiCache[cacheKey] = result;
     S.aiCache[latestSummaryKey(course)] = result;
-    save();
+    saveAiCache();
     return result;
   } catch (e) {
     console.warn('AI 总结失败，使用本地规则', e);
@@ -226,7 +226,7 @@ async function llmConsultReply(q) {
   });
 
   const prompt = `
-你是选课咨询助手。根据下面的课程库和同学评价回答用户问题。
+你是选课咨询助手。根据下面的课程库和课程评价回答用户问题。
 课程库：${JSON.stringify(context)}
 用户问题：${q}
 
@@ -369,7 +369,7 @@ function localConsultReply(q) {
     || (subj ? subj.kws[0]+'方向' : '');
 
   return {
-    text:`根据你的需求（${wantLabel}），我从 ${courses.length} 门课程、${total} 条同学评价中挑出这 ${scored.length} 门比较匹配的：\n点击卡片可查看 AI 总结与全部评价。${scored.some(x=>x.st.n<3)?'\n（部分课程评价样本较少，仅供参考）':''}`,
+    text:`根据你的需求（${wantLabel}），我从 ${courses.length} 门课程、${total} 条评价中挑出这 ${scored.length} 门比较匹配的：\n点击卡片可查看 AI 总结与全部评价。${scored.some(x=>x.st.n<3)?'\n（部分课程评价样本较少，仅供参考）':''}`,
     courseIds: scored.map(x=>x.c.id),
     detail: scored.map(x => ({id:x.c.id, pct: Math.min(97, Math.round(70 + x.s*7)), why:x.why})),
     chips:['这几门哪个给分最好？','帮我看看它们的作业量','先看看《电影鉴赏》']
