@@ -12,7 +12,7 @@
 
 双击 `启动.bat`：
 
-1. 首次运行会创建 `server/.venv` 并安装 Python 依赖（需要联网）；
+1. 首次运行会创建 `server/.venv`；优先从 `server/wheels` **离线安装依赖**，不需要访问 PyPI；如果 Python 版本/平台不匹配，会自动回退为在线安装；
 2. 启动 FastAPI 后端（默认 8010 端口）；
 3. 自动打开 <http://localhost:8010/index.html>。
 
@@ -34,6 +34,21 @@ python -m venv .venv
 管理员演示账号：`admin` / `123456`。正式部署前请通过环境变量 `ADMIN_USERNAME`、`ADMIN_PASSWORD` 修改。
 
 > 本项目需要后端进程，不能直接作为纯静态页面部署到 GitHub Pages。
+
+---
+
+### 离线依赖（自托管 wheels）
+
+`server/wheels/` 内置了后端依赖的 wheel 包，首次运行会优先从这里离线安装，适合校园网或访问 PyPI 较慢的环境。
+
+- 适用环境：Windows x64 + Python 3.12
+- Python 版本或平台不匹配时，`启动.bat` 会自动回退为在线安装
+- 更换 Python 版本后，可删除 `server/wheels/` 并重新生成：
+
+```bash
+cd server
+python -m pip download -r requirements.txt -d wheels --only-binary=:all:
+```
 
 ---
 

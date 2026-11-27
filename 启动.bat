@@ -16,14 +16,25 @@ if %errorlevel% equ 0 (
 ) else (
     echo [1/3] 检查 Python 虚拟环境...
     if not exist "server\.venv\Scripts\python.exe" (
-        echo 首次运行：创建虚拟环境并安装依赖（需要联网，约 1-3 分钟）...
+        echo 首次运行：创建虚拟环境并安装依赖...
         where py >nul 2>nul
         if errorlevel 1 (
             python -m venv server\.venv
         ) else (
             py -m venv server\.venv
         )
-        server\.venv\Scripts\python.exe -m pip install -r server\requirements.txt
+
+        if exist "server\wheels" (
+            echo 使用自托管依赖包（无需联网）...
+            server\.venv\Scripts\python.exe -m pip install --no-index --find-links "server\wheels" -r server\requirements.txt
+            if errorlevel 1 (
+                echo 本地依赖安装失败，改为在线安装...
+                server\.venv\Scripts\python.exe -m pip install -r server\requirements.txt
+            )
+        ) else (
+            echo 未找到本地依赖包，改为在线安装（需要联网）...
+            server\.venv\Scripts\python.exe -m pip install -r server\requirements.txt
+        )
     ) else (
         echo 虚拟环境已存在。
     )
